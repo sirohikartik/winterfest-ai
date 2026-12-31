@@ -20,7 +20,7 @@ from collections import Counter
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
-# Simple in-memory index populated once by setup()
+# Simple in-memory index populated once by setup() (CI smoke test)
 _INDEX: dict | None = None
 
 
