@@ -1,0 +1,87 @@
+name: Eval Score (PR Comment)
+
+on:
+  workflow_run:
+    workflows: ["Eval Run (PR)"]
+    types: [completed]
+
+permissions:
+  actions: read
+  pull-requests: write
+
+jobs:
+  score-and-comment:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout trusted main (for score.py)
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download predictions artifact
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const path = require("path");
+            const runId = context.payload.workflow_run.id;
+            const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: runId,
+            });
+            const artifact = artifacts.data.artifacts.find(a => a.name === "eval-predictions");
+            if (!artifact) {
+              throw new Error("Artifact 'eval-predictions' not found.");
+            }
+            const zip = await github.rest.actions.downloadArtifact({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              artifact_id: artifact.id,
+              archive_format: "zip",
+            });
+            fs.writeFileSync("eval-predictions.zip", Buffer.from(zip.data));
+
+      - name: Unzip & score against secret ground truth
+        env:
+          GROUND_TRUTH_JSON: ${{ secrets.GROUND_TRUTH_JSON }}
+        run: |
+          unzip -o eval-predictions.zip -d artifact_out
+          python3 score.py --predictions artifact_out/predictions.json --out-md report.md
+
+      - name: Post or update comment on PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const prNumber = parseInt(fs.readFileSync("artifact_out/pr_number.txt", "utf8").trim(), 10);
+            const body = fs.readFileSync("report.md", "utf8");
+            const marker = "<!-- musique-3hop-eval -->";
+            const fullBody = `${marker}\n${body}`;
+
+            const comments = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+            });
+            const existing = comments.data.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body: fullBody,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                body: fullBody,
+              });
+            }

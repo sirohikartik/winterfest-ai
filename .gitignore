@@ -1,0 +1,6 @@
+.local_secrets/
+predictions.json
+pr_number.txt
+__pycache__/
+*.pyc
+.DS_Store

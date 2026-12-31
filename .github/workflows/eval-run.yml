@@ -1,0 +1,36 @@
+name: Eval Run (PR)
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  run-retrieval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run student retrieve.py (pure Python, no secrets)
+        run: |
+          python3 run_eval.py --passages data/passages.json --questions data/questions.json --out predictions.json --k 10
+          echo "${{ github.event.pull_request.number }}" > pr_number.txt
+
+      - name: Upload predictions artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-predictions
+          path: |
+            predictions.json
+            pr_number.txt
+          retention-days: 7
